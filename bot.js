@@ -1,3 +1,4 @@
+```js
 const {
     Client,
     GatewayIntentBits,
@@ -10,30 +11,31 @@ const {
     SlashCommandBuilder
 } = require("discord.js");
 
-const https = require("https");
 const express = require("express");
+const https = require("https");
 
 
 // ============================================================
 // CONFIGURAÇÕES
 // ============================================================
 
-// Token do bot
-// Configurado no Render como variável de ambiente.
 const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
 
-// Seu ID do Discord
+// ID do seu usuário Discord
 const AUTHORIZED_USER_ID = "475893324407111690";
 
-// ID do servidor
+// ID do servidor Discord
 const GUILD_ID = "1536879738029608970";
 
 // ID do canal onde o painel será enviado
 const CHANNEL_ID = "1539804013002756238";
 
-// URL do backend Railway
+// Backend que está hospedado no Railway
 const RESET_URL =
     "https://regis-production-2734.up.railway.app/regi/reset";
+
+// Porta fornecida pelo Render
+const PORT = process.env.PORT || 3000;
 
 
 // ============================================================
@@ -41,61 +43,14 @@ const RESET_URL =
 // ============================================================
 
 if (!DISCORD_TOKEN) {
-    console.error("❌ ERRO: DISCORD_TOKEN não configurado.");
-    process.exit(1);
-}
 
-
-// ============================================================
-// SERVIDOR HTTP PARA O RENDER
-// ============================================================
-
-// O Render Web Service precisa detectar uma porta aberta.
-// Este servidor não interfere no funcionamento do Discord Bot.
-
-const app = express();
-
-const PORT = process.env.PORT || 3000;
-
-
-// Rota principal
-app.get("/", (req, res) => {
-
-    res.status(200).send(
-        "Discord Bot do Regis está online."
+    console.error(
+        "❌ ERRO: DISCORD_TOKEN não configurado."
     );
 
-});
+    process.exit(1);
 
-
-// Rota de saúde
-app.get("/health", (req, res) => {
-
-    res.status(200).json({
-
-        online: true,
-
-        bot: client.user
-            ? client.user.tag
-            : null
-
-    });
-
-});
-
-
-// Iniciar servidor HTTP
-app.listen(
-    PORT,
-    "0.0.0.0",
-    () => {
-
-        console.log(
-            `🌐 Servidor HTTP rodando na porta ${PORT}`
-        );
-
-    }
-);
+}
 
 
 // ============================================================
@@ -112,28 +67,142 @@ const client = new Client({
 
 
 // ============================================================
-// FUNÇÃO PARA FAZER POST NO RAILWAY
+// SERVIDOR HTTP PARA O RENDER
+// ============================================================
+
+const app = express();
+
+app.use(express.json());
+
+
+// ------------------------------------------------------------
+// Página principal
+// ------------------------------------------------------------
+
+app.get("/", (req, res) => {
+
+    res.status(200).send(
+        "✅ Post Reset está online."
+    );
+
+});
+
+
+// ------------------------------------------------------------
+// Health Check
+// ------------------------------------------------------------
+
+app.get("/health", (req, res) => {
+
+    res.status(200).json({
+
+        online: true,
+
+        discord_connected:
+            client.isReady(),
+
+        bot:
+            client.user
+                ? client.user.tag
+                : null,
+
+        uptime:
+            Math.floor(process.uptime()),
+
+        timestamp:
+            new Date().toISOString()
+
+    });
+
+});
+
+
+// ============================================================
+// INICIAR SERVIDOR HTTP
+// ============================================================
+
+app.listen(
+
+    PORT,
+
+    "0.0.0.0",
+
+    () => {
+
+        console.log(
+            `🌐 Servidor HTTP iniciado na porta ${PORT}`
+        );
+
+    }
+
+);
+
+
+// ============================================================
+// AGENTE HTTPS
+// ============================================================
+
+// Mantém conexões HTTPS reutilizáveis quando possível.
+
+const httpsAgent = new https.Agent({
+
+    keepAlive: true,
+
+    maxSockets: 10
+
+});
+
+
+// ============================================================
+// FUNÇÃO PARA RESETAR NO RAILWAY
 // ============================================================
 
 function resetRegis() {
 
     return new Promise((resolve, reject) => {
 
+        console.log(
+            "📡 Enviando POST para o backend..."
+        );
+
+        console.log(
+            `➡️ ${RESET_URL}`
+        );
+
+
         const request = https.request(
 
             RESET_URL,
 
             {
+
                 method: "POST",
 
+                agent: httpsAgent,
+
                 headers: {
-                    "Content-Type": "application/json"
-                }
+
+                    "Content-Type":
+                        "application/json",
+
+                    "Content-Length": 0
+
+                },
+
+                timeout: 8000
+
             },
 
-            (response) => {
+
+            response => {
 
                 let data = "";
+
+
+                response.setEncoding(
+                    "utf8"
+                );
+
 
                 response.on(
                     "data",
@@ -144,13 +213,22 @@ function resetRegis() {
                     }
                 );
 
+
                 response.on(
                     "end",
                     () => {
 
+                        console.log(
+                            `📥 Backend respondeu HTTP ${response.statusCode}`
+                        );
+
+
                         if (
+
                             response.statusCode >= 200 &&
+
                             response.statusCode < 300
+
                         ) {
 
                             resolve(data);
@@ -177,11 +255,54 @@ function resetRegis() {
         );
 
 
+        // ----------------------------------------------------
+        // Timeout
+        // ----------------------------------------------------
+
         request.on(
-            "error",
-            reject
+            "timeout",
+            () => {
+
+                console.error(
+                    "⏱️ Timeout aguardando o backend."
+                );
+
+
+                request.destroy(
+
+                    new Error(
+                        "Timeout de 8 segundos."
+                    )
+
+                );
+
+            }
         );
 
+
+        // ----------------------------------------------------
+        // Erro
+        // ----------------------------------------------------
+
+        request.on(
+            "error",
+            error => {
+
+                console.error(
+                    "❌ Erro no POST:",
+                    error.message
+                );
+
+
+                reject(error);
+
+            }
+        );
+
+
+        // ----------------------------------------------------
+        // Enviar
+        // ----------------------------------------------------
 
         request.end();
 
@@ -205,7 +326,10 @@ const commands = [
         )
 
 ].map(
-    command => command.toJSON()
+
+    command =>
+        command.toJSON()
+
 );
 
 
@@ -218,12 +342,14 @@ const rest = new REST({
     version: "10"
 
 }).setToken(
+
     DISCORD_TOKEN
+
 );
 
 
 // ============================================================
-// REGISTRAR /SETUP
+// REGISTRAR COMANDO
 // ============================================================
 
 async function registerCommands() {
@@ -231,7 +357,7 @@ async function registerCommands() {
     try {
 
         console.log(
-            "Registrando comando /setup..."
+            "🔧 Registrando comando /setup..."
         );
 
 
@@ -246,7 +372,9 @@ async function registerCommands() {
             ),
 
             {
+
                 body: commands
+
             }
 
         );
@@ -280,7 +408,19 @@ client.once(
     async () => {
 
         console.log(
-            `✅ Bot conectado como ${client.user.tag}`
+            "================================================"
+        );
+
+        console.log(
+            `🤖 Bot conectado como ${client.user.tag}`
+        );
+
+        console.log(
+            `🆔 Bot ID: ${client.user.id}`
+        );
+
+        console.log(
+            "================================================"
         );
 
 
@@ -303,8 +443,9 @@ client.on(
 
         try {
 
+
             // ==================================================
-            // COMANDO /SETUP
+            // /SETUP
             // ==================================================
 
             if (
@@ -320,13 +461,20 @@ client.on(
                 }
 
 
+                console.log(
+                    `⚙️ /setup usado por ${interaction.user.tag}`
+                );
+
+
                 // ==============================================
-                // VERIFICAÇÃO DE PERMISSÃO
+                // PERMISSÃO
                 // ==============================================
 
                 if (
+
                     interaction.user.id !==
                     AUTHORIZED_USER_ID
+
                 ) {
 
                     return interaction.reply({
@@ -342,12 +490,15 @@ client.on(
 
 
                 // ==============================================
-                // BUSCAR O CANAL
+                // BUSCAR CANAL
                 // ==============================================
 
                 const channel =
+
                     await client.channels.fetch(
+
                         CHANNEL_ID
+
                     );
 
 
@@ -386,10 +537,11 @@ client.on(
 
 
                 // ==============================================
-                // CRIAR BOTÃO
+                // BOTÃO
                 // ==============================================
 
                 const button =
+
                     new ButtonBuilder()
 
                         .setCustomId(
@@ -410,7 +562,9 @@ client.on(
 
 
                 const row =
+
                     new ActionRowBuilder()
+
                         .addComponents(
                             button
                         );
@@ -423,7 +577,9 @@ client.on(
                 await channel.send({
 
                     content:
+
                         "🎯 **Controle do Regis**\n\n" +
+
                         "Use o botão abaixo para resetar manualmente o ciclo do Regis.",
 
                     components: [
@@ -467,13 +623,20 @@ client.on(
                 }
 
 
+                console.log(
+                    `🔘 Botão Resetar Regis clicado por ${interaction.user.tag}`
+                );
+
+
                 // ==============================================
-                // VERIFICAÇÃO DE PERMISSÃO
+                // PERMISSÃO
                 // ==============================================
 
                 if (
+
                     interaction.user.id !==
                     AUTHORIZED_USER_ID
+
                 ) {
 
                     return interaction.reply({
@@ -489,28 +652,36 @@ client.on(
 
 
                 // ==============================================
-                // MOSTRAR PROCESSANDO
+                // RESPONDER IMEDIATAMENTE
                 // ==============================================
 
-                await interaction.deferReply({
+                await interaction.reply({
+
+                    content:
+                        "🔄 **Resetando o Regis...**",
 
                     ephemeral: true
 
                 });
 
 
-                try {
+                console.log(
+                    "✅ Discord recebeu a resposta inicial."
+                );
 
-                    // ==========================================
-                    // FAZER POST NO RAILWAY
-                    // ==========================================
+
+                // ==============================================
+                // CHAMAR BACKEND
+                // ==============================================
+
+                try {
 
                     const result =
                         await resetRegis();
 
 
                     console.log(
-                        "POST /regi/reset:",
+                        "📦 Resposta do backend:",
                         result
                     );
 
@@ -522,17 +693,25 @@ client.on(
                     await interaction.editReply({
 
                         content:
-                            "✅ **Regis resetado com sucesso!**\n" +
-                            "O ciclo foi reiniciado."
+
+                            "✅ **Regis resetado com sucesso!**\n\n" +
+
+                            "⏱️ O ciclo foi reiniciado."
 
                     });
 
 
+                    console.log(
+                        `🔄 ${interaction.user.tag} resetou o Regis.`
+                    );
+
+
                     // ==========================================
-                    // APAGAR RESPOSTA DEPOIS DE 3 SEGUNDOS
+                    // APAGAR APÓS 3 SEGUNDOS
                     // ==========================================
 
                     setTimeout(
+
                         async () => {
 
                             try {
@@ -542,41 +721,54 @@ client.on(
                             } catch (error) {
 
                                 console.error(
-                                    "Não foi possível apagar a mensagem:",
-                                    error
+
+                                    "⚠️ Não foi possível apagar a resposta:",
+
+                                    error.message
+
                                 );
 
                             }
 
                         },
+
                         3000
-                    );
 
-
-                    console.log(
-                        `🔄 ${interaction.user.tag} resetou o Regis.`
                     );
 
 
                 } catch (error) {
 
                     // ==========================================
-                    // ERRO
+                    // ERRO NO BACKEND
                     // ==========================================
 
                     console.error(
-                        "❌ Erro ao resetar Regis:",
-                        error
+                        "❌ Falha ao resetar no backend:",
+                        error.message
                     );
 
 
-                    await interaction.editReply({
+                    try {
 
-                        content:
-                            "❌ **Erro ao resetar o Regis.**\n" +
-                            "O backend do Railway não respondeu corretamente."
+                        await interaction.editReply({
 
-                    });
+                            content:
+
+                                "❌ **Não foi possível resetar o Regis.**\n\n" +
+
+                                "O backend demorou demais ou não respondeu."
+
+                        });
+
+                    } catch (editError) {
+
+                        console.error(
+                            "❌ Não foi possível atualizar a resposta:",
+                            editError.message
+                        );
+
+                    }
 
                 }
 
@@ -597,9 +789,37 @@ client.on(
 
 
 // ============================================================
-// LOGIN DO DISCORD
+// ERROS DO CLIENT DISCORD
 // ============================================================
 
-client.login(
-    DISCORD_TOKEN
+client.on(
+
+    Events.Error,
+
+    error => {
+
+        console.error(
+            "❌ Discord Client Error:",
+            error
+        );
+
+    }
+
 );
+
+
+// ============================================================
+// LOGIN
+// ============================================================
+
+console.log(
+    "🔌 Conectando ao Discord..."
+);
+
+
+client.login(
+
+    DISCORD_TOKEN
+
+);
+```
