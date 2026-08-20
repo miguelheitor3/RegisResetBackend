@@ -11,26 +11,27 @@ const {
 } = require("discord.js");
 
 const https = require("https");
+const express = require("express");
+
 
 // ============================================================
 // CONFIGURAÇÕES
 // ============================================================
 
 // Token do bot
-// NÃO coloque o token diretamente aqui.
-// Vamos usar a variável DISCORD_TOKEN.
+// Configurado no Render como variável de ambiente.
 const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
 
 // Seu ID do Discord
 const AUTHORIZED_USER_ID = "475893324407111690";
 
-// ID do seu servidor
+// ID do servidor
 const GUILD_ID = "1536879738029608970";
 
 // ID do canal onde o painel será enviado
 const CHANNEL_ID = "1539804013002756238";
 
-// URL do backend
+// URL do backend Railway
 const RESET_URL =
     "https://regis-production-2734.up.railway.app/regi/reset";
 
@@ -46,13 +47,67 @@ if (!DISCORD_TOKEN) {
 
 
 // ============================================================
+// SERVIDOR HTTP PARA O RENDER
+// ============================================================
+
+// O Render Web Service precisa detectar uma porta aberta.
+// Este servidor não interfere no funcionamento do Discord Bot.
+
+const app = express();
+
+const PORT = process.env.PORT || 3000;
+
+
+// Rota principal
+app.get("/", (req, res) => {
+
+    res.status(200).send(
+        "Discord Bot do Regis está online."
+    );
+
+});
+
+
+// Rota de saúde
+app.get("/health", (req, res) => {
+
+    res.status(200).json({
+
+        online: true,
+
+        bot: client.user
+            ? client.user.tag
+            : null
+
+    });
+
+});
+
+
+// Iniciar servidor HTTP
+app.listen(
+    PORT,
+    "0.0.0.0",
+    () => {
+
+        console.log(
+            `🌐 Servidor HTTP rodando na porta ${PORT}`
+        );
+
+    }
+);
+
+
+// ============================================================
 // CLIENT DO DISCORD
 // ============================================================
 
 const client = new Client({
+
     intents: [
         GatewayIntentBits.Guilds
     ]
+
 });
 
 
@@ -65,7 +120,9 @@ function resetRegis() {
     return new Promise((resolve, reject) => {
 
         const request = https.request(
+
             RESET_URL,
+
             {
                 method: "POST",
 
@@ -78,35 +135,53 @@ function resetRegis() {
 
                 let data = "";
 
-                response.on("data", chunk => {
-                    data += chunk;
-                });
+                response.on(
+                    "data",
+                    chunk => {
 
-                response.on("end", () => {
-
-                    if (
-                        response.statusCode >= 200 &&
-                        response.statusCode < 300
-                    ) {
-
-                        resolve(data);
-
-                    } else {
-
-                        reject(
-                            new Error(
-                                `HTTP ${response.statusCode}: ${data}`
-                            )
-                        );
+                        data += chunk;
 
                     }
+                );
 
-                });
+                response.on(
+                    "end",
+                    () => {
+
+                        if (
+                            response.statusCode >= 200 &&
+                            response.statusCode < 300
+                        ) {
+
+                            resolve(data);
+
+                        } else {
+
+                            reject(
+
+                                new Error(
+
+                                    `HTTP ${response.statusCode}: ${data}`
+
+                                )
+
+                            );
+
+                        }
+
+                    }
+                );
 
             }
+
         );
 
-        request.on("error", reject);
+
+        request.on(
+            "error",
+            reject
+        );
+
 
         request.end();
 
@@ -122,12 +197,16 @@ function resetRegis() {
 const commands = [
 
     new SlashCommandBuilder()
+
         .setName("setup")
+
         .setDescription(
             "Cria o painel para resetar o Regis."
         )
 
-].map(command => command.toJSON());
+].map(
+    command => command.toJSON()
+);
 
 
 // ============================================================
@@ -135,8 +214,12 @@ const commands = [
 // ============================================================
 
 const rest = new REST({
+
     version: "10"
-}).setToken(DISCORD_TOKEN);
+
+}).setToken(
+    DISCORD_TOKEN
+);
 
 
 // ============================================================
@@ -147,13 +230,19 @@ async function registerCommands() {
 
     try {
 
-        console.log("Registrando comando /setup...");
+        console.log(
+            "Registrando comando /setup..."
+        );
+
 
         await rest.put(
 
             Routes.applicationGuildCommands(
+
                 client.user.id,
+
                 GUILD_ID
+
             ),
 
             {
@@ -162,7 +251,11 @@ async function registerCommands() {
 
         );
 
-        console.log("✅ Comando /setup registrado!");
+
+        console.log(
+            "✅ Comando /setup registrado!"
+        );
+
 
     } catch (error) {
 
@@ -181,16 +274,20 @@ async function registerCommands() {
 // ============================================================
 
 client.once(
+
     Events.ClientReady,
+
     async () => {
 
         console.log(
             `✅ Bot conectado como ${client.user.tag}`
         );
 
+
         await registerCommands();
 
     }
+
 );
 
 
@@ -199,7 +296,9 @@ client.once(
 // ============================================================
 
 client.on(
+
     Events.InteractionCreate,
+
     async interaction => {
 
         try {
@@ -208,12 +307,16 @@ client.on(
             // COMANDO /SETUP
             // ==================================================
 
-            if (interaction.isChatInputCommand()) {
+            if (
+                interaction.isChatInputCommand()
+            ) {
 
                 if (
                     interaction.commandName !== "setup"
                 ) {
+
                     return;
+
                 }
 
 
@@ -239,7 +342,7 @@ client.on(
 
 
                 // ==============================================
-                // BUSCAR O CANAL PELO ID
+                // BUSCAR O CANAL
                 // ==============================================
 
                 const channel =
@@ -263,7 +366,7 @@ client.on(
 
 
                 // ==============================================
-                // VERIFICAR SE O CANAL ACEITA MENSAGENS
+                // VERIFICAR CANAL
                 // ==============================================
 
                 if (
@@ -314,7 +417,7 @@ client.on(
 
 
                 // ==============================================
-                // ENVIAR PAINEL NO CANAL CONFIGURADO
+                // ENVIAR PAINEL
                 // ==============================================
 
                 await channel.send({
@@ -350,13 +453,17 @@ client.on(
             // BOTÃO RESETAR REGIS
             // ==================================================
 
-            if (interaction.isButton()) {
+            if (
+                interaction.isButton()
+            ) {
 
                 if (
                     interaction.customId !==
                     "reset_regis"
                 ) {
+
                     return;
+
                 }
 
 
@@ -395,7 +502,7 @@ client.on(
                 try {
 
                     // ==========================================
-                    // FAZER POST
+                    // FAZER POST NO RAILWAY
                     // ==========================================
 
                     const result =
@@ -412,7 +519,7 @@ client.on(
                     // SUCESSO
                     // ==========================================
 
-                    const reply = await interaction.editReply({
+                    await interaction.editReply({
 
                         content:
                             "✅ **Regis resetado com sucesso!**\n" +
@@ -420,20 +527,36 @@ client.on(
 
                     });
 
-                    setTimeout(async () => {
 
-                        try {
-                            await interaction.deleteReply();
-                        } catch (error) {
-                            console.error("Não foi possível apagar a mensagem:", error);
-                        }
+                    // ==========================================
+                    // APAGAR RESPOSTA DEPOIS DE 3 SEGUNDOS
+                    // ==========================================
 
-                    }, 3000);
+                    setTimeout(
+                        async () => {
+
+                            try {
+
+                                await interaction.deleteReply();
+
+                            } catch (error) {
+
+                                console.error(
+                                    "Não foi possível apagar a mensagem:",
+                                    error
+                                );
+
+                            }
+
+                        },
+                        3000
+                    );
 
 
                     console.log(
                         `🔄 ${interaction.user.tag} resetou o Regis.`
                     );
+
 
                 } catch (error) {
 
@@ -469,11 +592,12 @@ client.on(
         }
 
     }
+
 );
 
 
 // ============================================================
-// LOGIN
+// LOGIN DO DISCORD
 // ============================================================
 
 client.login(
