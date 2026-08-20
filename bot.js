@@ -1,4 +1,3 @@
-```js
 const {
     Client,
     GatewayIntentBits,
@@ -703,4 +702,3 @@ console.log(
 client.login(
     DISCORD_TOKEN
 );
-```
